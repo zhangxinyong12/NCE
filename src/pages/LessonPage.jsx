@@ -117,6 +117,92 @@ function LessonPage() {
     return () => clearInterval(interval)
   }, [items, duration, currentIndex, isPlaying])
 
+  // 抄写/默写模式下记录每个句子是否已经检查过播放结束（防止重复触发）
+  const practiceModeCheckedRef = useRef(new Set())
+
+  // 抄写/默写模式：监听句子播放结束，如果输入不正确则自动重复播放
+  useEffect(() => {
+    if (!audioRef.current || (!isCopyMode && !isDictationMode) || items.length === 0 || currentIndex < 0) return
+
+    const audio = audioRef.current
+    
+    // 检查当前句子是否播放完成
+    const checkSentenceEnded = () => {
+      if (!audio || currentIndex < 0 || currentIndex >= items.length) return
+      
+      const currentItem = items[currentIndex]
+      const nextItem = items[currentIndex + 1]
+      const sentenceEndTime = nextItem ? nextItem.start : duration
+      const currentTime = audio.currentTime
+
+      // 如果播放到句子结束时间（允许0.3秒的误差）
+      if (currentTime >= sentenceEndTime - 0.3 && currentTime <= sentenceEndTime + 0.3) {
+        const checkKey = `${currentIndex}_${Math.floor(sentenceEndTime)}`
+        
+        // 避免重复检查同一个句子结束点
+        if (practiceModeCheckedRef.current.has(checkKey)) return
+        practiceModeCheckedRef.current.add(checkKey)
+
+        // 根据模式选择输入源和检查函数
+        let userInput = ''
+        let errors = []
+        let isCorrect = false
+
+        if (isCopyMode) {
+          userInput = copyInputs[currentIndex] || ''
+          errors = checkCopyErrors(userInput, currentItem.en || '')
+          isCorrect = errors.length === 0
+        } else if (isDictationMode) {
+          userInput = dictationInputs[currentIndex] || ''
+          errors = checkDictationErrors(userInput, currentItem.en || '')
+          isCorrect = errors.length === 0
+        }
+
+        // 如果输入不正确，且用户有输入内容，自动重新播放当前句子
+        if (!isCorrect && userInput.trim()) {
+          setTimeout(() => {
+            if (audio && currentIndex >= 0 && currentIndex < items.length) {
+              const item = items[currentIndex]
+              if (item) {
+                seekTo(item.start)
+                if (!isPlaying) {
+                  togglePlayPause()
+                }
+                // 清除检查标志，允许下次检查
+                practiceModeCheckedRef.current.delete(checkKey)
+              }
+            }
+          }, 500) // 延迟500ms后重新播放，给用户一点反应时间
+        } else {
+          // 如果输入正确，清除检查标志
+          practiceModeCheckedRef.current.delete(checkKey)
+        }
+      } else if (currentTime < sentenceEndTime - 0.5) {
+        // 如果时间回退或跳转，清除该句子的所有检查标志
+        const checkKey = `${currentIndex}_${Math.floor(sentenceEndTime)}`
+        practiceModeCheckedRef.current.delete(checkKey)
+      }
+    }
+
+    // 监听时间更新，检查是否播放到句子结束
+    const handleTimeUpdate = () => {
+      checkSentenceEnded()
+    }
+
+    audio.addEventListener('timeupdate', handleTimeUpdate)
+    
+    return () => {
+      audio.removeEventListener('timeupdate', handleTimeUpdate)
+    }
+  }, [audioRef, isCopyMode, isDictationMode, items, currentIndex, copyInputs, dictationInputs, duration, isPlaying, seekTo, togglePlayPause])
+
+  // 当切换到非抄写/默写模式或切换句子时，清除检查标志
+  useEffect(() => {
+    if (!isCopyMode && !isDictationMode) {
+      practiceModeCheckedRef.current.clear()
+    }
+  }, [isCopyMode, isDictationMode, currentIndex])
+
   // 点击句子播放
   const handleSentenceClick = (index) => {
     if (!audioRef.current || !items[index]) return
@@ -264,19 +350,38 @@ function LessonPage() {
     })
   }
 
+  // 统一标点符号：将弯引号转换为直引号
+  // 解决输入法自动输入弯引号与原文直引号不一致的问题
+  const normalizePunctuation = (text) => {
+    if (!text) return text
+    return text
+      // 弯单引号（左）' (U+2018) → 直单引号 '
+      .replace(/\u2018/g, "'")
+      // 弯单引号（右）' (U+2019) → 直单引号 '
+      .replace(/\u2019/g, "'")
+      // 弯双引号（左）" (U+201C) → 直双引号 "
+      .replace(/\u201C/g, '"')
+      // 弯双引号（右）" (U+201D) → 直双引号 "
+      .replace(/\u201D/g, '"')
+  }
+
   // 处理抄写输入
   const handleCopyInput = (index, value) => {
+    // 统一标点符号，确保与原文一致
+    const normalizedValue = normalizePunctuation(value)
     setCopyInputs(prev => ({
       ...prev,
-      [index]: value
+      [index]: normalizedValue
     }))
   }
 
   // 处理默写输入
   const handleDictationInput = (index, value) => {
+    // 统一标点符号，确保与原文一致
+    const normalizedValue = normalizePunctuation(value)
     setDictationInputs(prev => ({
       ...prev,
-      [index]: value
+      [index]: normalizedValue
     }))
   }
 
@@ -656,8 +761,9 @@ function LessonPage() {
                         }}
                         autoSize={{ minRows: 2, maxRows: 4 }}
                         style={{
-                          fontSize: 16,
-                          fontFamily: 'monospace',
+                          fontSize: 18,
+                          lineHeight: 1.6,
+                          fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
                         }}
                         onClick={(e) => e.stopPropagation()}
                       />
@@ -751,8 +857,9 @@ function LessonPage() {
                         }}
                         autoSize={{ minRows: 2, maxRows: 4 }}
                         style={{
-                          fontSize: 16,
-                          fontFamily: 'monospace',
+                          fontSize: 18,
+                          lineHeight: 1.6,
+                          fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
                         }}
                         onClick={(e) => e.stopPropagation()}
                       />
