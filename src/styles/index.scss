@@ -1,4 +1,4 @@
 // 引入 Tailwind CSS 核心样式
-// @tailwind base;
-@tailwind components;
-@tailwind utilities;
+// Tailwind CSS v4 + @tailwindcss/postcss 的正确用法
+// PostCSS 插件会自动处理，这里只需要一个空的样式文件或者注释即可
+// 实际的 Tailwind 样式会由 PostCSS 插件自动注入

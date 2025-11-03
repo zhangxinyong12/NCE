@@ -188,16 +188,24 @@ function LessonPage() {
   const progress = duration > 0 ? (currentTime / duration) * 100 : 0
 
   return (
-    <div className="lesson-page">
-      <div className="container">
-        <header className="hero">
-          <Title level={1} id="lessonTitle">
+    <div className="min-h-screen bg-gray-50">
+      <div className="max-w-4xl mx-auto w-full px-4 py-6">
+        <header className="text-center mb-6">
+          <Title 
+            level={1} 
+            style={{ 
+              marginBottom: 12, 
+              fontSize: 36, 
+              fontWeight: 700,
+              color: '#1f2937'
+            }}
+          >
             {lessonData?.ti || '加载中...'}
           </Title>
-          <Text type="secondary" id="lessonSub">
+          <Text type="secondary" style={{ fontSize: 15, display: 'block', marginBottom: 20 }}>
             {lessonData?.al || book} · {lessonData?.ar || ''}
           </Text>
-          <div className="seg-wrap">
+          <div className="flex justify-center">
             <Segmented
               options={[
                 { label: 'EN', value: 'en' },
@@ -215,37 +223,94 @@ function LessonPage() {
         </header>
 
         {/* 播放器工具栏 */}
-        <div className="toolbar">
-          <div className="player">
-            <Button icon={<LeftOutlined />} onClick={handleBack}>
-              返回
-            </Button>
-            <div className="custom-player">
-              <Button
-                type="text"
-                icon={isPlaying ? <PauseCircleOutlined /> : <PlayCircleOutlined />}
-                onClick={togglePlayPause}
-                size="large"
-              />
-              <div className="time-display">{formatTime(currentTime)}</div>
-              <div className="progress-container" onClick={handleProgressClick}>
-                <div className="progress-bar">
+        <div className="mb-6">
+          <Card
+            bordered={false}
+            style={{
+              borderRadius: 16,
+              background: '#ffffff',
+              boxShadow: '0 2px 8px rgba(0,0,0,0.06)',
+            }}
+          >
+            <div className="flex items-center gap-4 flex-wrap">
+              <Button 
+                icon={<LeftOutlined />} 
+                onClick={handleBack}
+                style={{ borderRadius: 8 }}
+              >
+                返回
+              </Button>
+              <div className="flex items-center gap-3 flex-1 min-w-0">
+                <Button
+                  type="text"
+                  icon={isPlaying ? <PauseCircleOutlined style={{ fontSize: 28 }} /> : <PlayCircleOutlined style={{ fontSize: 28 }} />}
+                  onClick={togglePlayPause}
+                  style={{
+                    fontSize: 28,
+                    width: 48,
+                    height: 48,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                />
+                <Text 
+                  type="secondary" 
+                  style={{ 
+                    fontSize: 14, 
+                    minWidth: 45,
+                    textAlign: 'right',
+                    fontVariantNumeric: 'tabular-nums'
+                  }}
+                >
+                  {formatTime(currentTime)}
+                </Text>
+                <div
+                  onClick={handleProgressClick}
+                  style={{
+                    flex: 1,
+                    height: 6,
+                    background: '#e5e7eb',
+                    borderRadius: 3,
+                    cursor: 'pointer',
+                    position: 'relative',
+                    overflow: 'hidden',
+                  }}
+                >
                   <div
-                    className="progress-filled"
-                    style={{ width: `${progress}%` }}
+                    style={{
+                      width: `${progress}%`,
+                      height: '100%',
+                      background: 'linear-gradient(90deg, #3b82f6 0%, #2563eb 100%)',
+                      borderRadius: 3,
+                      transition: 'width 0.2s ease',
+                    }}
                   />
                 </div>
+                <Text 
+                  type="secondary" 
+                  style={{ 
+                    fontSize: 14, 
+                    minWidth: 45,
+                    fontVariantNumeric: 'tabular-nums'
+                  }}
+                >
+                  {formatTime(duration)}
+                </Text>
               </div>
-              <div className="time-display">{formatTime(duration)}</div>
+              <Button 
+                icon={<SettingOutlined />} 
+                onClick={() => setSettingsVisible(true)}
+                style={{ borderRadius: 8 }}
+              >
+                设置
+              </Button>
             </div>
-            <Button icon={<SettingOutlined />} onClick={() => setSettingsVisible(true)}>
-              设置
-            </Button>
-          </div>
+          </Card>
         </div>
 
         {/* 句子列表 */}
-        <main className="sentences">
+        <main className="space-y-4">
           {items.map((item, index) => {
             const isActive = currentIndex === index
             const isRevealed = revealedSentences.has(index)
@@ -256,32 +321,79 @@ function LessonPage() {
               <Card
                 key={index}
                 data-sentence-index={index}
-                className={`sentence ${isActive ? 'active' : ''} ${
-                  isListenMode && !isRevealed ? 'listen-mode' : ''
-                }`}
                 onClick={() => handleSentenceClick(index)}
                 hoverable
+                bordered={false}
+                style={{
+                  borderRadius: 12,
+                  background: isActive 
+                    ? 'linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%)'
+                    : '#ffffff',
+                  border: isActive ? '2px solid #3b82f6' : '1px solid #e5e7eb',
+                  boxShadow: isActive 
+                    ? '0 4px 12px rgba(59, 130, 246, 0.15)'
+                    : '0 1px 3px rgba(0,0,0,0.05)',
+                  transition: 'all 0.2s ease',
+                  cursor: 'pointer',
+                  position: 'relative',
+                }}
+                onMouseEnter={(e) => {
+                  if (!isActive) {
+                    e.currentTarget.style.boxShadow = '0 4px 12px rgba(0,0,0,0.1)'
+                    e.currentTarget.style.transform = 'translateY(-2px)'
+                  }
+                }}
+                onMouseLeave={(e) => {
+                  if (!isActive) {
+                    e.currentTarget.style.boxShadow = '0 1px 3px rgba(0,0,0,0.05)'
+                    e.currentTarget.style.transform = 'translateY(0)'
+                  }
+                }}
+                bodyStyle={{
+                  padding: '20px 24px',
+                }}
               >
-                {isListenMode && (
-                  <Button
-                    type="text"
-                    icon={isRevealed ? <EyeInvisibleOutlined /> : <EyeOutlined />}
-                    className="reveal-btn"
-                    onClick={(e) => toggleReveal(index, e)}
-                  >
-                    {isRevealed ? '隐藏' : '显示'}
-                  </Button>
-                )}
-                {shouldShowEn && (
-                  <div className="en">
-                    {item.en}
-                  </div>
-                )}
-                {shouldShowCn && item.cn && (
-                  <div className="cn">
-                    {item.cn}
-                  </div>
-                )}
+                <div className="space-y-3">
+                  {isListenMode && (
+                    <div className="flex justify-end mb-2">
+                      <Button
+                        type="text"
+                        icon={isRevealed ? <EyeInvisibleOutlined /> : <EyeOutlined />}
+                        onClick={(e) => toggleReveal(index, e)}
+                        style={{
+                          fontSize: 12,
+                          height: 28,
+                        }}
+                      >
+                        {isRevealed ? '隐藏' : '显示'}
+                      </Button>
+                    </div>
+                  )}
+                  {shouldShowEn && (
+                    <div 
+                      style={{
+                        fontSize: 18,
+                        lineHeight: 1.6,
+                        color: isActive ? '#1e40af' : '#1f2937',
+                        fontWeight: isActive ? 500 : 400,
+                      }}
+                    >
+                      {item.en}
+                    </div>
+                  )}
+                  {shouldShowCn && item.cn && (
+                    <div 
+                      style={{
+                        fontSize: 16,
+                        lineHeight: 1.6,
+                        color: isActive ? '#1e3a8a' : '#4b5563',
+                        marginTop: shouldShowEn ? 8 : 0,
+                      }}
+                    >
+                      {item.cn}
+                    </div>
+                  )}
+                </div>
               </Card>
             )
           })}

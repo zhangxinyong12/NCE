@@ -1,8 +1,10 @@
 import { useState, useEffect } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
-import { Card, Empty, Button, Radio } from 'antd'
-import { StarOutlined, StarFilled } from '@ant-design/icons'
+import { Card, Empty, Button, Radio, Typography, Space } from 'antd'
+import { StarOutlined, StarFilled, RightOutlined } from '@ant-design/icons'
 import Footer from '../components/Footer'
+
+const { Title, Text } = Typography
 
 const BOOKS = [
   { key: 'NCE1', label: '第一册' },
@@ -146,12 +148,12 @@ function HomePage() {
   }
 
   return (
-    <div className="min-h-screen p-5 relative bg-warm-50">
-      <div className="max-w-[1200px] mx-auto relative z-10 w-full">
-        <header className="py-10 pb-6 text-center relative">
-          <h1 className="text-4xl text-brown-800 font-semibold mb-2.5 tracking-tight">NCE Flow</h1>
-          <p className="text-brown-500 m-0 text-base font-normal">简约 · 高效 · 专注</p>
-          <div className="max-w-[780px] mx-auto mt-5 flex justify-center items-center">
+    <div className="min-h-screen p-4 bg-gray-50">
+      <div className="max-w-7xl mx-auto w-full">
+        <header className="pt-8 pb-4 text-center">
+          <Title level={1} style={{ marginBottom: 8, fontSize: 48, fontWeight: 700 }}>NCE Flow</Title>
+          <Text type="secondary" style={{ fontSize: 17 }}>简约 · 高效 · 专注</Text>
+          <div className="max-w-3xl mx-auto mt-4 flex justify-center">
             <Radio.Group
               value={currentBook}
               onChange={(e) => {
@@ -160,7 +162,6 @@ function HomePage() {
                 navigate(`/#${bookKey}`, { replace: true })
               }}
               size="large"
-              className="bg-warm-100 border border-warm-200 rounded-xl p-1 [&_.ant-radio-button-wrapper]:border-0 [&_.ant-radio-button-wrapper]:rounded-lg [&_.ant-radio-button-wrapper]:bg-transparent [&_.ant-radio-button-wrapper]:text-brown-600 [&_.ant-radio-button-wrapper]:font-medium [&_.ant-radio-button-wrapper]:px-6 [&_.ant-radio-button-wrapper]:py-2.5 [&_.ant-radio-button-wrapper]:transition-all [&_.ant-radio-button-wrapper]:duration-300 [&_.ant-radio-button-wrapper]:m-0 [&_.ant-radio-button-wrapper]:h-auto [&_.ant-radio-button-wrapper]:leading-normal [&_.ant-radio-button-wrapper:first-child]:rounded-l-lg [&_.ant-radio-button-wrapper:last-child]:rounded-r-lg [&_.ant-radio-button-wrapper:not(:first-child)::before]:hidden [&_.ant-radio-button-wrapper:hover:not(.ant-radio-button-wrapper-checked)]:bg-warm-200 [&_.ant-radio-button-wrapper:hover:not(.ant-radio-button-wrapper-checked)]:text-brown-800 [&_.ant-radio-button-wrapper-checked]:bg-white [&_.ant-radio-button-wrapper-checked]:text-brown-800 [&_.ant-radio-button-wrapper-checked]:shadow-md [&_.ant-radio-button-wrapper-checked]:font-semibold [&_.ant-radio-button-wrapper-checked:hover]:bg-white [&_.ant-radio-button-wrapper-checked:hover]:text-brown-900 [&_.ant-radio-button-wrapper-checked:hover]:shadow-lg"
               optionType="button"
               buttonStyle="solid"
             >
@@ -173,57 +174,158 @@ function HomePage() {
           </div>
         </header>
 
-        <main className="py-2.5 pb-10 max-w-[780px] mx-auto w-full">
-          {lastSeen && (
-            <section className="mb-5 py-2 px-1">
-              <Card
-                className="border-l-4 border-solid cursor-pointer bg-warm-100 transition-all duration-300 ease-in-out flex items-center justify-between hover:bg-warm-200 hover:-translate-y-0.5 hover:shadow-lg relative"
-                hoverable
-                onClick={() =>
-                  handleLessonClick(currentBook, lastSeen.lesson)
-                }
-              >
-                <div className="flex-1 relative [&::before]:content-['继续学习'] [&::before]:absolute [&::before]:-top-1.5 [&::before]:left-0 [&::before]:text-[10px] [&::before]:font-semibold [&::before]:text-brown-500 [&::before]:bg-warm-50 [&::before]:px-1.5 [&::before]:rounded [&::before]:tracking-wide [&::before]:uppercase">
-                  <div className="text-[11px] font-semibold text-brown-400 tracking-wide uppercase mb-1.5">上次学习</div>
-                  <div className="text-lg font-semibold leading-relaxed text-brown-800 mt-1">{lastSeen.lesson.title}</div>
-                  {lastSeen.pos &&
-                    (lastSeen.pos.t >= 0 || lastSeen.pos.idx >= 0) && (
-                      <div className="text-sm text-brown-500 mt-1">
-                        {lastSeen.pos.t >= 0
-                          ? formatTime(lastSeen.pos.t)
-                          : getLessonNumber(lastSeen.pos.idx || 0)}
-                      </div>
-                    )}
-                </div>
-                <div className="text-xl text-brown-400 ml-3">→</div>
-              </Card>
-            </section>
-          )}
+        <main className="pt-4 pb-6 max-w-5xl mx-auto w-full">
+          {lastSeen && (() => {
+            const lastSeenId = `${currentBook}/${lastSeen.lesson.filename}`
+            const isLastSeenFav = favorites.has(lastSeenId)
+            return (
+              <section className="mb-6">
+                <Card
+                  bordered={false}
+                  hoverable
+                  onClick={() =>
+                    handleLessonClick(currentBook, lastSeen.lesson)
+                  }
+                  style={{
+                    borderRadius: 16,
+                    background: 'linear-gradient(135deg, #fff5f5 0%, #fffbf0 100%)',
+                    boxShadow: '0 2px 8px rgba(0,0,0,0.08)',
+                    transition: 'all 0.3s ease',
+                    position: 'relative',
+                    overflow: 'visible',
+                  }}
+                  bodyStyle={{
+                    padding: '20px 28px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    position: 'relative',
+                  }}
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.transform = 'translateY(-2px)'
+                    e.currentTarget.style.boxShadow = '0 8px 24px rgba(0,0,0,0.12)'
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.transform = 'translateY(0)'
+                    e.currentTarget.style.boxShadow = '0 2px 8px rgba(0,0,0,0.08)'
+                  }}
+                >
+                  <Button
+                    type="text"
+                    icon={isLastSeenFav ? <StarFilled /> : <StarOutlined />}
+                    onClick={e => toggleFavorite(lastSeenId, e)}
+                    style={{
+                      position: 'absolute',
+                      top: 16,
+                      right: 16,
+                      color: isLastSeenFav ? '#faad14' : '#d9d9d9',
+                      fontSize: 20,
+                      width: 40,
+                      height: 40,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      zIndex: 10,
+                      borderRadius: '50%',
+                      transition: 'all 0.2s ease',
+                    }}
+                    onMouseEnter={(e) => {
+                      e.currentTarget.style.background = 'rgba(255,255,255,0.8)'
+                      e.currentTarget.style.transform = 'scale(1.1)'
+                    }}
+                    onMouseLeave={(e) => {
+                      e.currentTarget.style.background = 'transparent'
+                      e.currentTarget.style.transform = 'scale(1)'
+                    }}
+                  />
+                    <Space direction="vertical" size={6} style={{ flex: 1, paddingRight: 48 }}>
+                      <Text type="secondary" style={{ fontSize: 13, fontWeight: 500 }}>上次学习</Text>
+                      <Title level={3} style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>{lastSeen.lesson.title}</Title>
+                      {lastSeen.pos &&
+                        (lastSeen.pos.t >= 0 || lastSeen.pos.idx >= 0) && (
+                          <Text type="secondary" style={{ fontSize: 15, marginTop: 6 }}>
+                          {lastSeen.pos.t >= 0
+                            ? formatTime(lastSeen.pos.t)
+                            : getLessonNumber(lastSeen.pos.idx || 0)}
+                        </Text>
+                      )}
+                  </Space>
+                  <RightOutlined style={{ fontSize: 22, color: '#bfbfbf', marginLeft: 16 }} />
+                </Card>
+              </section>
+            )
+          })()}
 
           {lessons.length === 0 ? (
-            <Empty description="加载课程数据失败" className="flex justify-center items-center min-h-[400px]" />
+            <Empty description="加载课程数据失败" />
           ) : (
-            <div className="grid grid-cols-2 gap-6 w-full">
+            <div className="grid grid-cols-2 gap-x-4 gap-y-4 w-full">
               {lessons.map((lesson, index) => {
                 const id = `${currentBook}/${lesson.filename}`
                 const isFav = favorites.has(id)
                 return (
                   <Card
                     key={id}
-                    className="lesson-item bg-white rounded-xl py-5 px-6 transition-all duration-300 cursor-pointer shadow-sm relative flex flex-row items-center justify-between hover:shadow-md hover:-translate-y-0.5 [&_.ant-card-body]:p-0 [&_.ant-card-body]:relative [&_.ant-card-body]:w-full [&_.ant-card-body]:flex [&_.ant-card-body]:flex-row [&_.ant-card-body]:items-center [&_.ant-card-body]:justify-between"
+                    bordered={false}
                     hoverable
                     onClick={() => handleLessonClick(currentBook, lesson)}
+                    style={{
+                      borderRadius: 16,
+                      background: '#ffffff',
+                      boxShadow: '0 2px 8px rgba(0,0,0,0.06)',
+                      transition: 'all 0.3s ease',
+                      position: 'relative',
+                      overflow: 'visible',
+                    }}
+                    bodyStyle={{
+                      padding: '20px 24px',
+                      position: 'relative',
+                    }}
+                    onMouseEnter={(e) => {
+                      e.currentTarget.style.transform = 'translateY(-4px)'
+                      e.currentTarget.style.boxShadow = '0 12px 32px rgba(0,0,0,0.12)'
+                    }}
+                    onMouseLeave={(e) => {
+                      e.currentTarget.style.transform = 'translateY(0)'
+                      e.currentTarget.style.boxShadow = '0 2px 8px rgba(0,0,0,0.06)'
+                    }}
                   >
-                    <div className="flex flex-col justify-center min-w-0 flex-1 pr-4">
-                      <div className="text-sm font-semibold text-brown-400 tracking-wide uppercase mb-2">{getLessonNumber(index)}</div>
-                      <div className="text-xl font-semibold leading-relaxed text-brown-800">{lesson.title}</div>
-                    </div>
                     <Button
                       type="text"
                       icon={isFav ? <StarFilled /> : <StarOutlined />}
                       onClick={e => toggleFavorite(id, e)}
-                      className={`flex-shrink-0 z-10 transition-opacity duration-200 text-brown-400 p-2 w-8 h-8 flex items-center justify-center hover:text-amber-600 hover:scale-110 ${isFav ? 'text-amber-600 opacity-100' : 'opacity-60'} [.lesson-item:hover_&]:opacity-100`}
+                      style={{
+                        position: 'absolute',
+                        top: 16,
+                        right: 16,
+                        color: isFav ? '#faad14' : '#d9d9d9',
+                        fontSize: 20,
+                        width: 40,
+                        height: 40,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        zIndex: 10,
+                        borderRadius: '50%',
+                        transition: 'all 0.2s ease',
+                      }}
+                      onMouseEnter={(e) => {
+                        e.currentTarget.style.background = '#fafafa'
+                        e.currentTarget.style.transform = 'scale(1.1)'
+                      }}
+                      onMouseLeave={(e) => {
+                        e.currentTarget.style.background = 'transparent'
+                        e.currentTarget.style.transform = 'scale(1)'
+                      }}
                     />
+                    <Space direction="vertical" size={8} style={{ width: '100%' }}>
+                      <Text type="secondary" style={{ fontSize: 13, fontWeight: 500, letterSpacing: 0.5 }}>
+                        {getLessonNumber(index)}
+                      </Text>
+                      <Title level={4} style={{ margin: 0, fontSize: 20, fontWeight: 600, lineHeight: 1.5 }}>
+                        {lesson.title}
+                      </Title>
+                    </Space>
                   </Card>
                 )
               })}
