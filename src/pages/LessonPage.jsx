@@ -9,6 +9,7 @@ import {
   Space,
   Drawer,
   Typography,
+  Input,
 } from 'antd'
 import {
   PlayCircleOutlined,
@@ -42,6 +43,9 @@ function LessonPage() {
   const [afterPlay, setAfterPlay] = useState('none')
   const [revealedSentences, setRevealedSentences] = useState(new Set())
   const [settingsVisible, setSettingsVisible] = useState(false)
+  const [copyInputs, setCopyInputs] = useState({}) // 抄写模式的输入
+  const [dictationInputs, setDictationInputs] = useState({}) // 默写模式的输入
+  const [dictationErrorCounts, setDictationErrorCounts] = useState({}) // 默写模式的错误次数统计
 
   // 从URL获取课程信息
   const hash = decodeURIComponent(location.hash.slice(1))
@@ -185,7 +189,245 @@ function LessonPage() {
   }
 
   const isListenMode = readMode === 'listen'
+  const isCopyMode = readMode === 'copy'
+  const isDictationMode = readMode === 'dictation'
   const progress = duration > 0 ? (currentTime / duration) * 100 : 0
+
+  // 检查抄写错误：比较用户输入和原句，标记错误的单词
+  const checkCopyErrors = (userInput, correctText) => {
+    if (!userInput || !correctText) return []
+    const userWords = userInput.toLowerCase().trim().split(/\s+/)
+    const correctWords = correctText.toLowerCase().trim().split(/\s+/)
+    const errors = []
+    
+    for (let i = 0; i < userWords.length || i < correctWords.length; i++) {
+      const userWord = userWords[i] || ''
+      const correctWord = correctWords[i] || ''
+      if (userWord !== correctWord) {
+        errors.push(i)
+      }
+    }
+    return errors
+  }
+
+  // 检查默写错误：听写模式下不校验大小写和标点符号
+  const checkDictationErrors = (userInput, correctText) => {
+    if (!userInput || !correctText) return []
+    
+    // 去除标点符号：只保留字母、数字和空格
+    // 使用正则表达式去除所有标点符号
+    const removePunctuation = (text) => {
+      return text.toLowerCase().replace(/[^\w\s]/g, '').trim()
+    }
+    
+    const userCleaned = removePunctuation(userInput)
+    const correctCleaned = removePunctuation(correctText)
+    
+    // 按空格分割单词进行比较
+    const userWords = userCleaned.split(/\s+/).filter(word => word.length > 0)
+    const correctWords = correctCleaned.split(/\s+/).filter(word => word.length > 0)
+    const errors = []
+    
+    // 比较去除标点后的单词
+    for (let i = 0; i < userWords.length || i < correctWords.length; i++) {
+      const userWord = userWords[i] || ''
+      const correctWord = correctWords[i] || ''
+      if (userWord !== correctWord) {
+        errors.push(i)
+      }
+    }
+    return errors
+  }
+
+  // 渲染带错误标记的文本
+  const renderTextWithErrors = (userInput, correctText, errors) => {
+    const userWords = userInput.trim().split(/\s+/)
+    const correctWords = correctText.trim().split(/\s+/)
+    
+    return userWords.map((word, index) => {
+      const isError = errors.includes(index)
+      return (
+        <span
+          key={index}
+          style={{
+            color: isError ? '#ef4444' : '#1f2937',
+            backgroundColor: isError ? '#fee2e2' : 'transparent',
+            fontWeight: isError ? 600 : 400,
+            padding: isError ? '2px 4px' : '0',
+            borderRadius: isError ? '4px' : '0',
+          }}
+        >
+          {word}
+          {index < userWords.length - 1 && ' '}
+        </span>
+      )
+    })
+  }
+
+  // 处理抄写输入
+  const handleCopyInput = (index, value) => {
+    setCopyInputs(prev => ({
+      ...prev,
+      [index]: value
+    }))
+  }
+
+  // 处理默写输入
+  const handleDictationInput = (index, value) => {
+    setDictationInputs(prev => ({
+      ...prev,
+      [index]: value
+    }))
+  }
+
+  // 处理默写检查：记录错误次数
+  const handleDictationCheck = (index, userInput, correctText) => {
+    const errors = checkDictationErrors(userInput, correctText)
+    const isCorrect = errors.length === 0
+    
+    // 更新错误次数
+    setDictationErrorCounts(prev => {
+      const newCounts = { ...prev }
+      if (isCorrect) {
+        // 答案正确，重置错误次数
+        newCounts[index] = 0
+      } else {
+        // 答案错误，增加错误次数
+        newCounts[index] = (newCounts[index] || 0) + 1
+      }
+      return newCounts
+    })
+    
+    return { errors, isCorrect }
+  }
+
+  // 键盘事件处理
+  useEffect(() => {
+    // 检查当前句子是否正确（用于抄写和默写模式）
+    const checkCurrentSentence = (index) => {
+      if (isCopyMode && copyInputs[index]) {
+        const errors = checkCopyErrors(copyInputs[index], items[index]?.en || '')
+        return errors.length === 0
+      }
+      if (isDictationMode && dictationInputs[index]) {
+        const errors = checkDictationErrors(dictationInputs[index], items[index]?.en || '')
+        return errors.length === 0
+      }
+      return false
+    }
+
+    // 跳转到下一句
+    const moveToNextSentence = () => {
+      if (currentIndex >= 0 && currentIndex < items.length - 1) {
+        const nextIndex = currentIndex + 1
+        setCurrentIndex(nextIndex)
+        // 滚动到下一句
+        setTimeout(() => {
+          const element = document.querySelector(`[data-sentence-index="${nextIndex}"]`)
+          if (element) {
+            element.scrollIntoView({ behavior: 'smooth', block: 'center' })
+          }
+        }, 100)
+      }
+    }
+    const handleKeyDown = (e) => {
+      // 如果正在输入文本，只处理回车键（Shift+Enter 换行）
+      if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') {
+        // 在输入框中，回车键检查并跳转（Shift+Enter 换行）
+        if (e.key === 'Enter' && !e.shiftKey && (isCopyMode || isDictationMode)) {
+          e.preventDefault()
+          // 从 data-sentence-index 属性获取索引
+          const cardElement = e.target.closest('[data-sentence-index]')
+          if (cardElement) {
+            const index = parseInt(cardElement.getAttribute('data-sentence-index'))
+            const isCorrect = checkCurrentSentence(index)
+            if (isCorrect && index < items.length - 1) {
+              setCurrentIndex(index + 1)
+              setTimeout(() => {
+                const nextElement = document.querySelector(`[data-sentence-index="${index + 1}"]`)
+                if (nextElement) {
+                  nextElement.scrollIntoView({ behavior: 'smooth', block: 'center' })
+                  // 自动聚焦到下一个输入框
+                  const nextInput = nextElement.querySelector('textarea')
+                  if (nextInput) {
+                    setTimeout(() => nextInput.focus(), 200)
+                  }
+                }
+              }, 100)
+            }
+          }
+        }
+        return
+      }
+
+      // 空格键：播放/暂停（不在输入框中时）
+      if (e.key === ' ' && e.target.tagName !== 'TEXTAREA' && e.target.tagName !== 'INPUT') {
+        e.preventDefault()
+        togglePlayPause()
+      }
+
+      // 回车键：在抄写/默写模式下检查并跳转（不在输入框中时）
+      if (e.key === 'Enter' && (isCopyMode || isDictationMode) && 
+          e.target.tagName !== 'TEXTAREA' && e.target.tagName !== 'INPUT') {
+        e.preventDefault()
+        if (currentIndex >= 0) {
+          const isCorrect = checkCurrentSentence(currentIndex)
+          if (isCorrect) {
+            moveToNextSentence()
+            // 自动聚焦到下一个输入框
+            setTimeout(() => {
+              const nextElement = document.querySelector(`[data-sentence-index="${currentIndex + 1}"]`)
+              if (nextElement) {
+                const nextInput = nextElement.querySelector('textarea')
+                if (nextInput) {
+                  nextInput.focus()
+                }
+              }
+            }, 300)
+          }
+        }
+      }
+
+      // 方向键左：上一句
+      if (e.key === 'ArrowLeft' && !e.shiftKey && 
+          e.target.tagName !== 'TEXTAREA' && e.target.tagName !== 'INPUT') {
+        e.preventDefault()
+        if (currentIndex > 0) {
+          const prevIndex = currentIndex - 1
+          setCurrentIndex(prevIndex)
+          handleSentenceClick(prevIndex)
+          setTimeout(() => {
+            const element = document.querySelector(`[data-sentence-index="${prevIndex}"]`)
+            if (element) {
+              element.scrollIntoView({ behavior: 'smooth', block: 'center' })
+            }
+          }, 100)
+        }
+      }
+
+      // 方向键右：下一句
+      if (e.key === 'ArrowRight' && !e.shiftKey && 
+          e.target.tagName !== 'TEXTAREA' && e.target.tagName !== 'INPUT') {
+        e.preventDefault()
+        if (currentIndex < items.length - 1) {
+          const nextIndex = currentIndex + 1
+          setCurrentIndex(nextIndex)
+          handleSentenceClick(nextIndex)
+          setTimeout(() => {
+            const element = document.querySelector(`[data-sentence-index="${nextIndex}"]`)
+            if (element) {
+              element.scrollIntoView({ behavior: 'smooth', block: 'center' })
+            }
+          }, 100)
+        }
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [isPlaying, togglePlayPause, currentIndex, items, isCopyMode, isDictationMode, copyInputs, dictationInputs, handleSentenceClick])
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -321,8 +563,12 @@ function LessonPage() {
               <Card
                 key={index}
                 data-sentence-index={index}
-                onClick={() => handleSentenceClick(index)}
-                hoverable
+                onClick={() => {
+                  if (!isCopyMode && !isDictationMode) {
+                    handleSentenceClick(index)
+                  }
+                }}
+                hoverable={!isCopyMode && !isDictationMode}
                 bordered={false}
                 style={{
                   borderRadius: 12,
@@ -354,6 +600,7 @@ function LessonPage() {
                 }}
               >
                 <div className="space-y-3">
+                  {/* 听读模式 */}
                   {isListenMode && (
                     <div className="flex justify-end mb-2">
                       <Button
@@ -369,29 +616,229 @@ function LessonPage() {
                       </Button>
                     </div>
                   )}
-                  {shouldShowEn && (
-                    <div 
-                      style={{
-                        fontSize: 18,
-                        lineHeight: 1.6,
-                        color: isActive ? '#1e40af' : '#1f2937',
-                        fontWeight: isActive ? 500 : 400,
-                      }}
-                    >
-                      {item.en}
+
+                  {/* 抄写模式 */}
+                  {isCopyMode && (
+                    <div className="space-y-3">
+                      <div 
+                        style={{
+                          fontSize: 18,
+                          lineHeight: 1.6,
+                          color: '#4b5563',
+                          marginBottom: 8,
+                        }}
+                      >
+                        {item.en}
+                      </div>
+                      <Input.TextArea
+                        placeholder="请在此处抄写上面的英文句子（输入后按回车检查，正确则自动跳转下一句）"
+                        value={copyInputs[index] || ''}
+                        onChange={(e) => handleCopyInput(index, e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && !e.shiftKey) {
+                            e.preventDefault()
+                            const errors = checkCopyErrors(copyInputs[index] || '', item.en)
+                            const isCorrect = errors.length === 0
+                            if (isCorrect && index < items.length - 1) {
+                              setCurrentIndex(index + 1)
+                              setTimeout(() => {
+                                const element = document.querySelector(`[data-sentence-index="${index + 1}"]`)
+                                if (element) {
+                                  element.scrollIntoView({ behavior: 'smooth', block: 'center' })
+                                  const nextInput = element.querySelector('textarea')
+                                  if (nextInput) {
+                                    setTimeout(() => nextInput.focus(), 200)
+                                  }
+                                }
+                              }, 100)
+                            }
+                          }
+                        }}
+                        autoSize={{ minRows: 2, maxRows: 4 }}
+                        style={{
+                          fontSize: 16,
+                          fontFamily: 'monospace',
+                        }}
+                        onClick={(e) => e.stopPropagation()}
+                      />
+                      {copyInputs[index] && (() => {
+                        const errors = checkCopyErrors(copyInputs[index], item.en)
+                        return (
+                          <div style={{ marginTop: 8 }}>
+                            <div style={{ fontSize: 14, color: '#6b7280', marginBottom: 6 }}>
+                              {errors.length === 0 ? (
+                                <span style={{ color: '#10b981', fontWeight: 500 }}>✓ 完全正确！</span>
+                              ) : (
+                                <span style={{ color: '#ef4444', fontWeight: 500 }}>
+                                  发现 {errors.length} 处错误：
+                                </span>
+                              )}
+                            </div>
+                            {errors.length > 0 && (
+                              <div style={{
+                                fontSize: 16,
+                                lineHeight: 1.6,
+                                padding: '12px',
+                                background: '#fef2f2',
+                                borderRadius: 8,
+                                border: '1px solid #fecaca',
+                              }}>
+                                {renderTextWithErrors(copyInputs[index], item.en, errors)}
+                              </div>
+                            )}
+                          </div>
+                        )
+                      })()}
                     </div>
                   )}
-                  {shouldShowCn && item.cn && (
-                    <div 
-                      style={{
-                        fontSize: 16,
-                        lineHeight: 1.6,
-                        color: isActive ? '#1e3a8a' : '#4b5563',
-                        marginTop: shouldShowEn ? 8 : 0,
-                      }}
-                    >
-                      {item.cn}
+
+                  {/* 默写模式 */}
+                  {isDictationMode && (
+                    <div className="space-y-3">
+                      {/* 显示中文或播放按钮作为提示 */}
+                      <div className="flex items-center justify-between mb-3">
+                        {item.cn && (
+                          <div 
+                            style={{
+                              fontSize: 16,
+                              lineHeight: 1.6,
+                              color: '#6b7280',
+                              flex: 1,
+                              marginRight: 12,
+                            }}
+                          >
+                            {item.cn}
+                          </div>
+                        )}
+                        <Button
+                          type="text"
+                          icon={<PlayCircleOutlined />}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            handleSentenceClick(index)
+                          }}
+                          style={{ flexShrink: 0 }}
+                        >
+                          播放
+                        </Button>
+                      </div>
+                      <Input.TextArea
+                        placeholder="根据中文或音频提示，在此处默写英文句子（输入后按回车检查，正确则自动跳转下一句）"
+                        value={dictationInputs[index] || ''}
+                        onChange={(e) => handleDictationInput(index, e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && !e.shiftKey) {
+                            e.preventDefault()
+                            const { errors, isCorrect } = handleDictationCheck(
+                              index, 
+                              dictationInputs[index] || '', 
+                              item.en
+                            )
+                            if (isCorrect && index < items.length - 1) {
+                              setCurrentIndex(index + 1)
+                              setTimeout(() => {
+                                const element = document.querySelector(`[data-sentence-index="${index + 1}"]`)
+                                if (element) {
+                                  element.scrollIntoView({ behavior: 'smooth', block: 'center' })
+                                  const nextInput = element.querySelector('textarea')
+                                  if (nextInput) {
+                                    setTimeout(() => nextInput.focus(), 200)
+                                  }
+                                }
+                              }, 100)
+                            }
+                          }
+                        }}
+                        autoSize={{ minRows: 2, maxRows: 4 }}
+                        style={{
+                          fontSize: 16,
+                          fontFamily: 'monospace',
+                        }}
+                        onClick={(e) => e.stopPropagation()}
+                      />
+                      {dictationInputs[index] && (() => {
+                        const errors = checkDictationErrors(dictationInputs[index], item.en)
+                        const errorCount = dictationErrorCounts[index] || 0
+                        const shouldShowAnswer = errorCount >= 3 // 错误3次后显示答案
+                        const isCorrect = errors.length === 0
+                        
+                        return (
+                          <div style={{ marginTop: 8 }}>
+                            <div style={{ fontSize: 14, color: '#6b7280', marginBottom: 6 }}>
+                              {isCorrect ? (
+                                <span style={{ color: '#10b981', fontWeight: 500 }}>✓ 完全正确！</span>
+                              ) : (
+                                <span style={{ color: '#ef4444', fontWeight: 500 }}>
+                                  发现 {errors.length} 处错误
+                                  {errorCount > 0 && `（已错误 ${errorCount} 次${shouldShowAnswer ? '，已显示答案' : ''}）`}
+                                </span>
+                              )}
+                            </div>
+                            {!isCorrect && errors.length > 0 && (
+                              <div style={{
+                                fontSize: 16,
+                                lineHeight: 1.6,
+                                padding: '12px',
+                                background: '#fef2f2',
+                                borderRadius: 8,
+                                border: '1px solid #fecaca',
+                                marginBottom: shouldShowAnswer ? 8 : 0,
+                              }}>
+                                {renderTextWithErrors(dictationInputs[index], item.en, errors)}
+                              </div>
+                            )}
+                            {/* 错误3次后显示正确答案 */}
+                            {shouldShowAnswer && !isCorrect && (
+                              <div style={{
+                                fontSize: 16,
+                                lineHeight: 1.6,
+                                padding: '12px',
+                                background: '#fef3c7',
+                                borderRadius: 8,
+                                border: '1px solid #fcd34d',
+                                color: '#92400e',
+                                marginTop: errors.length > 0 ? 8 : 0,
+                              }}>
+                                <div style={{ fontSize: 12, marginBottom: 4, opacity: 0.8 }}>
+                                  提示：已错误 3 次，显示正确答案：
+                                </div>
+                                {item.en}
+                              </div>
+                            )}
+                          </div>
+                        )
+                      })()}
                     </div>
+                  )}
+
+                  {/* 普通模式（连读、点读） */}
+                  {!isCopyMode && !isDictationMode && (
+                    <>
+                      {shouldShowEn && (
+                        <div 
+                          style={{
+                            fontSize: 18,
+                            lineHeight: 1.6,
+                            color: isActive ? '#1e40af' : '#1f2937',
+                            fontWeight: isActive ? 500 : 400,
+                          }}
+                        >
+                          {item.en}
+                        </div>
+                      )}
+                      {shouldShowCn && item.cn && (
+                        <div 
+                          style={{
+                            fontSize: 16,
+                            lineHeight: 1.6,
+                            color: isActive ? '#1e3a8a' : '#4b5563',
+                            marginTop: shouldShowEn ? 8 : 0,
+                          }}
+                        >
+                          {item.cn}
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
               </Card>

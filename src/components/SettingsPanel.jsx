@@ -125,7 +125,7 @@ function SettingsPanel({
             <div className="settings-label">
               <Title level={5}>阅读模式</Title>
               <Text type="secondary">
-                连读：自动播放下一句；点读：只播放你点的那一句；听读：遮盖句子纯听力训练。
+                连读：自动播放下一句；点读：只播放你点的那一句；听读：遮盖句子纯听力训练；抄写：抄写英文句子并检查错误；默写：根据中文或音频默写句子。
               </Text>
             </div>
           }
@@ -136,6 +136,8 @@ function SettingsPanel({
             <Radio.Button value="continuous">连读</Radio.Button>
             <Radio.Button value="single">点读</Radio.Button>
             <Radio.Button value="listen">听读</Radio.Button>
+            <Radio.Button value="copy">抄写</Radio.Button>
+            <Radio.Button value="dictation">默写</Radio.Button>
           </Radio.Group>
         </Form.Item>
 
