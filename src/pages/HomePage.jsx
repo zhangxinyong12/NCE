@@ -203,27 +203,27 @@ function HomePage() {
           {lessons.length === 0 ? (
             <Empty description="加载课程数据失败" className="flex justify-center items-center min-h-[400px]" />
           ) : (
-            <div className="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-3 w-full">
+            <div className="grid grid-cols-2 gap-6 w-full">
               {lessons.map((lesson, index) => {
                 const id = `${currentBook}/${lesson.filename}`
                 const isFav = favorites.has(id)
                 return (
                   <Card
                     key={id}
-                    className="lesson-item bg-white border border-warm-200 rounded-xl p-6 transition-all duration-300 cursor-pointer shadow-md relative min-h-[140px] flex flex-col hover:-translate-y-1 hover:shadow-lg hover:border-warm-300 [&_.ant-card-body]:p-0 [&_.ant-card-body]:relative [&_.ant-card-body]:h-full [&_.ant-card-body]:flex [&_.ant-card-body]:flex-col"
+                    className="lesson-item bg-white rounded-xl py-5 px-6 transition-all duration-300 cursor-pointer shadow-sm relative flex flex-row items-center justify-between hover:shadow-md hover:-translate-y-0.5 [&_.ant-card-body]:p-0 [&_.ant-card-body]:relative [&_.ant-card-body]:w-full [&_.ant-card-body]:flex [&_.ant-card-body]:flex-row [&_.ant-card-body]:items-center [&_.ant-card-body]:justify-between"
                     hoverable
                     onClick={() => handleLessonClick(currentBook, lesson)}
                   >
+                    <div className="flex flex-col justify-center min-w-0 flex-1 pr-4">
+                      <div className="text-sm font-semibold text-brown-400 tracking-wide uppercase mb-2">{getLessonNumber(index)}</div>
+                      <div className="text-xl font-semibold leading-relaxed text-brown-800">{lesson.title}</div>
+                    </div>
                     <Button
                       type="text"
                       icon={isFav ? <StarFilled /> : <StarOutlined />}
                       onClick={e => toggleFavorite(id, e)}
-                      className={`absolute top-3 right-3 z-10 transition-opacity duration-200 text-brown-400 p-1 w-7 h-7 flex items-center justify-center hover:text-amber-600 hover:scale-110 ${isFav ? 'text-amber-600 opacity-100' : 'opacity-0'} [.lesson-item:hover_&]:opacity-100`}
+                      className={`flex-shrink-0 z-10 transition-opacity duration-200 text-brown-400 p-2 w-8 h-8 flex items-center justify-center hover:text-amber-600 hover:scale-110 ${isFav ? 'text-amber-600 opacity-100' : 'opacity-60'} [.lesson-item:hover_&]:opacity-100`}
                     />
-                    <div className="flex flex-col justify-start min-w-0 flex-1 pt-2 gap-2">
-                      <div className="text-[11px] font-semibold text-brown-400 tracking-wide uppercase mb-1.5">{getLessonNumber(index)}</div>
-                      <div className="text-lg font-semibold leading-relaxed text-brown-800 mt-1">{lesson.title}</div>
-                    </div>
                   </Card>
                 )
               })}
