@@ -10,26 +10,32 @@ import {
   Drawer,
   Typography,
   Input,
+  Progress,
+  Row,
+  Col,
 } from 'antd'
 import {
   PlayCircleOutlined,
   PauseCircleOutlined,
   LeftOutlined,
   SettingOutlined,
-  EyeOutlined,
-  EyeInvisibleOutlined,
+  SoundOutlined,
+  EditOutlined,
+  FileTextOutlined,
 } from '@ant-design/icons'
 import { useAudioPlayer } from '../hooks/useAudioPlayer'
 import { loadLrc } from '../utils/lrcParser'
 import Footer from '../components/Footer'
 import SettingsPanel from '../components/SettingsPanel'
+import { recordStudy, getLearningPlan, getLessonStats } from '../utils/learningPlan'
 
 const { Title, Text } = Typography
 
 const MODE_KEY = 'readMode'
 const FOLLOW_KEY = 'autoFollow'
 const AFTER_PLAY_KEY = 'afterPlay'
-const REVEALED_SENTENCES_KEY = 'nce_revealed_sentences'
+const RECENT_KEY = 'nce_recents'
+const LASTPOS_KEY = 'nce_lastpos'
 
 function LessonPage() {
   const navigate = useNavigate()
@@ -41,16 +47,18 @@ function LessonPage() {
   const [readMode, setReadMode] = useState('continuous')
   const [autoFollow, setAutoFollow] = useState(false)
   const [afterPlay, setAfterPlay] = useState('none')
-  const [revealedSentences, setRevealedSentences] = useState(new Set())
   const [settingsVisible, setSettingsVisible] = useState(false)
   const [copyInputs, setCopyInputs] = useState({}) // 抄写模式的输入
   const [dictationInputs, setDictationInputs] = useState({}) // 默写模式的输入
   const [dictationErrorCounts, setDictationErrorCounts] = useState({}) // 默写模式的错误次数统计
+  const [plan, setPlan] = useState(null) // 学习计划
+  const [lessonStats, setLessonStats] = useState(null) // 当前课程统计
 
   // 从URL获取课程信息
   const hash = decodeURIComponent(location.hash.slice(1))
   const [book, ...rest] = hash ? hash.split('/') : []
   const base = rest.join('/')
+  const lessonId = book && base ? `${book}/${base}` : null
   // 音频和字幕文件路径（需要放在public目录下，或通过服务器访问）
   const mp3 = book && base ? `/${book}/${base}.mp3` : null
   const lrc = book && base ? `/${book}/${base}.lrc` : null
@@ -65,6 +73,34 @@ function LessonPage() {
     setRate,
     audioRef,
   } = useAudioPlayer(mp3)
+
+  // 加载学习计划和当前课程统计
+  useEffect(() => {
+    if (lessonId) {
+      const savedPlan = getLearningPlan()
+      setPlan(savedPlan)
+      const stats = getLessonStats(lessonId)
+      setLessonStats(stats)
+    }
+  }, [lessonId])
+
+  // 定期更新学习统计（每2秒更新一次，确保实时显示）
+  useEffect(() => {
+    if (!lessonId) return
+    
+    const updateStats = () => {
+      const stats = getLessonStats(lessonId)
+      setLessonStats(stats)
+    }
+    
+    // 立即更新一次
+    updateStats()
+    
+    // 每2秒更新一次
+    const interval = setInterval(updateStats, 2000)
+    
+    return () => clearInterval(interval)
+  }, [lessonId])
 
   // 加载设置
   useEffect(() => {
@@ -90,6 +126,189 @@ function LessonPage() {
         console.error('Error loading LRC:', err)
       })
   }, [lrc])
+
+  // 使用 useRef 存储当前的句子索引，避免闭包问题
+  const currentIndexRef = useRef(currentIndex)
+  useEffect(() => {
+    currentIndexRef.current = currentIndex
+  }, [currentIndex])
+
+  // 记录学习次数：监听音频播放完成，记录听读次数
+  const listenedRef = useRef(new Set()) // 记录已统计过的播放位置，避免重复统计
+  useEffect(() => {
+    if (!audioRef.current || !book || !base || !isPlaying) return
+
+    const audio = audioRef.current
+    const lessonId = `${book}/${base}`
+
+    const handleEnded = () => {
+      // 音频播放完成时，记录一次听读
+      const progressKey = `${Math.floor(currentTime)}`
+      if (!listenedRef.current.has(progressKey)) {
+        recordStudy(lessonId, 'listen')
+        listenedRef.current.add(progressKey)
+        // 清理旧的记录，只保留最近100个
+        if (listenedRef.current.size > 100) {
+          const keys = Array.from(listenedRef.current)
+          listenedRef.current.clear()
+          keys.slice(-50).forEach(key => listenedRef.current.add(key))
+        }
+      }
+    }
+
+    const handleTimeUpdate = () => {
+      // 当播放进度超过90%时，记录一次听读（避免因播放中断导致未统计）
+      if (duration > 0 && currentTime > 0 && currentTime / duration > 0.9) {
+        const progressKey = `${Math.floor(currentTime)}`
+        if (!listenedRef.current.has(progressKey)) {
+          recordStudy(lessonId, 'listen')
+          listenedRef.current.add(progressKey)
+        }
+      }
+    }
+
+    audio.addEventListener('ended', handleEnded)
+    audio.addEventListener('timeupdate', handleTimeUpdate)
+
+    return () => {
+      audio.removeEventListener('ended', handleEnded)
+      audio.removeEventListener('timeupdate', handleTimeUpdate)
+    }
+  }, [book, base, isPlaying, currentTime, duration])
+
+  // 记录抄写和默写次数：当用户完成所有句子时记录一次
+  const completedSentencesRef = useRef(new Set()) // 记录已完成的句子索引
+  const lastCompletedCountRef = useRef(0) // 记录上次完成的句子数量
+  
+  useEffect(() => {
+    if (!book || !base || items.length === 0) return
+    
+    const lessonId = `${book}/${base}`
+    const isCopyMode = readMode === 'copy'
+    const isDictationMode = readMode === 'dictation'
+
+    if (isCopyMode || isDictationMode) {
+      // 检查所有句子是否完成
+      let completedCount = 0
+      items.forEach((item, index) => {
+        let userInput = ''
+        let isCorrect = false
+
+        if (isCopyMode && copyInputs[index]) {
+          userInput = copyInputs[index]
+          // 简单检查：输入不为空且长度相近
+          isCorrect = userInput.trim().length > 0 && Math.abs(userInput.trim().length - (item.en || '').trim().length) < 10
+        } else if (isDictationMode && dictationInputs[index]) {
+          userInput = dictationInputs[index]
+          // 简单检查：输入不为空且长度相近
+          isCorrect = userInput.trim().length > 0 && Math.abs(userInput.trim().length - (item.en || '').trim().length) < 10
+        }
+
+        if (isCorrect) {
+          completedCount++
+        }
+      })
+
+      // 如果完成的句子数量增加且达到一定比例（比如80%），记录一次练习
+      if (completedCount > lastCompletedCountRef.current && completedCount >= items.length * 0.8) {
+        const checkKey = `${lessonId}_${isCopyMode ? 'copy' : 'dictation'}`
+        if (!completedSentencesRef.current.has(checkKey)) {
+          completedSentencesRef.current.add(checkKey)
+          if (isCopyMode) {
+            recordStudy(lessonId, 'copy')
+          } else if (isDictationMode) {
+            recordStudy(lessonId, 'dictation')
+          }
+        }
+      }
+      
+      lastCompletedCountRef.current = completedCount
+    } else {
+      // 切换到非练习模式时，清除记录
+      completedSentencesRef.current.clear()
+      lastCompletedCountRef.current = 0
+    }
+  }, [book, base, readMode, items, copyInputs, dictationInputs])
+
+  // 保存学习记录：记录当前课程和播放进度
+  // 使用 useRef 存储保存函数，避免频繁重新创建
+  const saveRecordRef = useRef(null)
+
+  useEffect(() => {
+    if (!book || !base || items.length === 0) {
+      saveRecordRef.current = null
+      return
+    }
+
+    const lessonId = `${book}/${base}`
+    
+    // 保存学习记录的函数
+    const saveLearningRecord = () => {
+      try {
+        // 获取当前播放位置信息（使用 ref 获取最新的索引值）
+        const pos = {
+          t: audioRef.current?.currentTime || -1,  // 播放时间（秒）
+          idx: currentIndexRef.current >= 0 ? currentIndexRef.current : -1,  // 当前句子索引
+        }
+
+        // 保存播放位置
+        const posMap = JSON.parse(localStorage.getItem(LASTPOS_KEY) || '{}')
+        posMap[lessonId] = pos
+        localStorage.setItem(LASTPOS_KEY, JSON.stringify(posMap))
+
+        // 保存最近学习记录
+        const recents = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]')
+        // 移除已存在的相同课程记录
+        const filteredRecents = recents.filter(r => r.id !== lessonId)
+        // 添加新记录到开头
+        filteredRecents.unshift({
+          id: lessonId,
+          ts: Date.now(),  // 时间戳
+        })
+        // 只保留最近100条记录
+        const limitedRecents = filteredRecents.slice(0, 100)
+        localStorage.setItem(RECENT_KEY, JSON.stringify(limitedRecents))
+      } catch (e) {
+        console.error('Error saving learning record:', e)
+      }
+    }
+
+    // 将保存函数保存到 ref，供其他地方调用
+    saveRecordRef.current = saveLearningRecord
+
+    // 首次加载时保存一次
+    saveLearningRecord()
+
+    // 定期保存播放进度（每5秒保存一次，避免频繁写入）
+    const saveInterval = setInterval(() => {
+      if (audioRef.current && saveRecordRef.current) {
+        saveRecordRef.current()
+      }
+    }, 5000)
+
+    // 组件卸载时保存一次
+    return () => {
+      clearInterval(saveInterval)
+      if (saveRecordRef.current) {
+        saveRecordRef.current()
+      }
+      saveRecordRef.current = null
+    }
+  }, [book, base, items.length])
+
+  // 当播放进度或句子索引变化时，保存记录（防抖处理）
+  useEffect(() => {
+    if (!saveRecordRef.current || !book || !base) return
+    
+    // 延迟保存，避免过于频繁的写入
+    const timer = setTimeout(() => {
+      if (saveRecordRef.current) {
+        saveRecordRef.current()
+      }
+    }, 1000)  // 1秒防抖
+
+    return () => clearTimeout(timer)
+  }, [currentIndex, currentTime, book, base])
 
   // 根据当前播放时间更新高亮句子
   useEffect(() => {
@@ -122,6 +341,8 @@ function LessonPage() {
 
   // 抄写/默写模式：监听句子播放结束，如果输入不正确则自动重复播放
   useEffect(() => {
+    const isCopyMode = readMode === 'copy'
+    const isDictationMode = readMode === 'dictation'
     if (!audioRef.current || (!isCopyMode && !isDictationMode) || items.length === 0 || currentIndex < 0) return
 
     const audio = audioRef.current
@@ -194,14 +415,16 @@ function LessonPage() {
     return () => {
       audio.removeEventListener('timeupdate', handleTimeUpdate)
     }
-  }, [audioRef, isCopyMode, isDictationMode, items, currentIndex, copyInputs, dictationInputs, duration, isPlaying, seekTo, togglePlayPause])
+  }, [audioRef, readMode, items, currentIndex, copyInputs, dictationInputs, duration, isPlaying, seekTo, togglePlayPause])
 
   // 当切换到非抄写/默写模式或切换句子时，清除检查标志
   useEffect(() => {
+    const isCopyMode = readMode === 'copy'
+    const isDictationMode = readMode === 'dictation'
     if (!isCopyMode && !isDictationMode) {
       practiceModeCheckedRef.current.clear()
     }
-  }, [isCopyMode, isDictationMode, currentIndex])
+  }, [readMode, currentIndex])
 
   // 点击句子播放
   const handleSentenceClick = (index) => {
@@ -221,27 +444,6 @@ function LessonPage() {
     if (element) {
       element.scrollIntoView({ behavior: 'smooth', block: 'center' })
     }
-  }
-
-  // 切换句子显示（听读模式）
-  const toggleReveal = (index, e) => {
-    e?.stopPropagation()
-    const newRevealed = new Set(revealedSentences)
-    if (newRevealed.has(index)) {
-      newRevealed.delete(index)
-    } else {
-      newRevealed.add(index)
-    }
-    setRevealedSentences(newRevealed)
-    // 保存到localStorage
-    try {
-      const id = `${book}/${base}`
-      const allRevealed = JSON.parse(
-        localStorage.getItem(REVEALED_SENTENCES_KEY) || '{}'
-      )
-      allRevealed[id] = Array.from(newRevealed)
-      localStorage.setItem(REVEALED_SENTENCES_KEY, JSON.stringify(allRevealed))
-    } catch (e) {}
   }
 
   // 格式化时间
@@ -408,6 +610,9 @@ function LessonPage() {
 
   // 键盘事件处理
   useEffect(() => {
+    const isCopyMode = readMode === 'copy'
+    const isDictationMode = readMode === 'dictation'
+    
     // 检查当前句子是否正确（用于抄写和默写模式）
     const checkCurrentSentence = (index) => {
       if (isCopyMode && copyInputs[index]) {
@@ -532,10 +737,10 @@ function LessonPage() {
     return () => {
       window.removeEventListener('keydown', handleKeyDown)
     }
-  }, [isPlaying, togglePlayPause, currentIndex, items, isCopyMode, isDictationMode, copyInputs, dictationInputs, handleSentenceClick])
+  }, [isPlaying, togglePlayPause, currentIndex, items, readMode, copyInputs, dictationInputs, handleSentenceClick])
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div>
       <div className="max-w-4xl mx-auto w-full px-4 py-6">
         <header className="text-center mb-6">
           <Title 
@@ -572,7 +777,7 @@ function LessonPage() {
         {/* 播放器工具栏 */}
         <div className="mb-6">
           <Card
-            bordered={false}
+            variant="borderless"
             style={{
               borderRadius: 16,
               background: '#ffffff',
@@ -656,11 +861,99 @@ function LessonPage() {
           </Card>
         </div>
 
+        {/* 学习计划进度 */}
+        {plan && lessonId && (
+          <div className="mb-6">
+            <Card
+              variant="borderless"
+              style={{
+                borderRadius: 16,
+                background: 'linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 100%)',
+                boxShadow: '0 2px 8px rgba(0,0,0,0.06)',
+                border: '1px solid #bfdbfe',
+              }}
+            >
+              <div style={{ padding: '16px 20px' }}>
+                <Text strong style={{ fontSize: 15, marginBottom: 16, display: 'block', color: '#1e40af' }}>
+                  学习计划进度
+                </Text>
+                <Row gutter={[16, 16]}>
+                  <Col xs={24} sm={8}>
+                    <div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
+                        <Space>
+                          <SoundOutlined style={{ color: '#3b82f6' }} />
+                          <Text type="secondary" style={{ fontSize: 13 }}>听读</Text>
+                        </Space>
+                        <Text strong style={{ fontSize: 14, color: '#1e40af' }}>
+                          {lessonStats?.listenTimes || 0} / {plan.listenTimes}
+                        </Text>
+                      </div>
+                      <Progress
+                        percent={plan.listenTimes > 0 ? Math.min(100, Math.round(((lessonStats?.listenTimes || 0) / plan.listenTimes) * 100)) : 0}
+                        strokeColor={{
+                          '0%': '#3b82f6',
+                          '100%': '#2563eb',
+                        }}
+                        showInfo={false}
+                        size="small"
+                      />
+                    </div>
+                  </Col>
+                  <Col xs={24} sm={8}>
+                    <div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
+                        <Space>
+                          <EditOutlined style={{ color: '#10b981' }} />
+                          <Text type="secondary" style={{ fontSize: 13 }}>抄写</Text>
+                        </Space>
+                        <Text strong style={{ fontSize: 14, color: '#059669' }}>
+                          {lessonStats?.copyTimes || 0} / {plan.copyTimes}
+                        </Text>
+                      </div>
+                      <Progress
+                        percent={plan.copyTimes > 0 ? Math.min(100, Math.round(((lessonStats?.copyTimes || 0) / plan.copyTimes) * 100)) : 0}
+                        strokeColor={{
+                          '0%': '#10b981',
+                          '100%': '#059669',
+                        }}
+                        showInfo={false}
+                        size="small"
+                      />
+                    </div>
+                  </Col>
+                  <Col xs={24} sm={8}>
+                    <div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
+                        <Space>
+                          <FileTextOutlined style={{ color: '#f59e0b' }} />
+                          <Text type="secondary" style={{ fontSize: 13 }}>默写</Text>
+                        </Space>
+                        <Text strong style={{ fontSize: 14, color: '#d97706' }}>
+                          {lessonStats?.dictationTimes || 0} / {plan.dictationTimes}
+                        </Text>
+                      </div>
+                      <Progress
+                        percent={plan.dictationTimes > 0 ? Math.min(100, Math.round(((lessonStats?.dictationTimes || 0) / plan.dictationTimes) * 100)) : 0}
+                        strokeColor={{
+                          '0%': '#f59e0b',
+                          '100%': '#d97706',
+                        }}
+                        showInfo={false}
+                        size="small"
+                      />
+                    </div>
+                  </Col>
+                </Row>
+              </div>
+            </Card>
+          </div>
+        )}
+
         {/* 句子列表 */}
         <main className="space-y-4">
           {items.map((item, index) => {
             const isActive = currentIndex === index
-            const isRevealed = revealedSentences.has(index)
             const shouldShowEn = langMode === 'en' || langMode === 'bi'
             const shouldShowCn = langMode === 'cn' || langMode === 'bi'
 
@@ -674,7 +967,7 @@ function LessonPage() {
                   }
                 }}
                 hoverable={!isCopyMode && !isDictationMode}
-                bordered={false}
+                variant="borderless"
                 style={{
                   borderRadius: 12,
                   background: isActive 
@@ -688,6 +981,11 @@ function LessonPage() {
                   cursor: 'pointer',
                   position: 'relative',
                 }}
+                styles={{
+                  body: {
+                    padding: '20px 24px',
+                  },
+                }}
                 onMouseEnter={(e) => {
                   if (!isActive) {
                     e.currentTarget.style.boxShadow = '0 4px 12px rgba(0,0,0,0.1)'
@@ -700,28 +998,8 @@ function LessonPage() {
                     e.currentTarget.style.transform = 'translateY(0)'
                   }
                 }}
-                bodyStyle={{
-                  padding: '20px 24px',
-                }}
               >
                 <div className="space-y-3">
-                  {/* 听读模式 */}
-                  {isListenMode && (
-                    <div className="flex justify-end mb-2">
-                      <Button
-                        type="text"
-                        icon={isRevealed ? <EyeInvisibleOutlined /> : <EyeOutlined />}
-                        onClick={(e) => toggleReveal(index, e)}
-                        style={{
-                          fontSize: 12,
-                          height: 28,
-                        }}
-                      >
-                        {isRevealed ? '隐藏' : '显示'}
-                      </Button>
-                    </div>
-                  )}
-
                   {/* 抄写模式 */}
                   {isCopyMode && (
                     <div className="space-y-3">
@@ -918,7 +1196,7 @@ function LessonPage() {
                     </div>
                   )}
 
-                  {/* 普通模式（连读、点读） */}
+                  {/* 普通模式（连读、点读、听读） */}
                   {!isCopyMode && !isDictationMode && (
                     <>
                       {shouldShowEn && (
